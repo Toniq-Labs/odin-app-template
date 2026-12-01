@@ -1,4 +1,4 @@
-import type { OdinRequestState } from 'odin-connect';
+import type { OdinLogoutReason, OdinRequestState } from 'odin-connect';
 
 import type { OdinAuthStatus } from './context';
 
@@ -38,4 +38,26 @@ export function deriveAuthStatus(state: AuthStateInput): OdinAuthStatus {
         }
     }
     return 'disconnected';
+}
+
+/**
+ * i18n key of the notice for a logout the SDK made on its own, else null.
+ * odin-connect 2.1 sets `state.logoutReason` when it logs the user out:
+ *   revoked  — the user logged out on odin.fun (the session check got a 401,
+ *              or an action came back `session_revoked`)
+ *   expired  — the API key reached its expiry time
+ * It is absent after the app's own `disconnect()` and cleared on the next
+ * successful connect, so no notice is shown then.
+ */
+export function logoutNoticeKey(
+    reason: OdinLogoutReason | null | undefined,
+): 'auth.signedOutOnOdin' | 'auth.sessionExpired' | null {
+    switch (reason) {
+        case 'revoked':
+            return 'auth.signedOutOnOdin';
+        case 'expired':
+            return 'auth.sessionExpired';
+        default:
+            return null;
+    }
 }

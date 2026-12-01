@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import type {
     OdinConnectedUser,
+    OdinLogoutReason,
     OdinRequestState,
     OdinToken,
     OdinUser,
@@ -38,6 +39,12 @@ export interface OdinConnectContextValue {
     user: OdinConnectedUser | null;
     /** Human-readable error from the last failed connect, if any. */
     error: string | null;
+    /**
+     * Why the SDK logged the user out on its own (odin-connect 2.1):
+     * `"revoked"` after a logout on odin.fun, `"expired"` when the session
+     * ran out. Null when connected or after the app's own `disconnect()`.
+     */
+    logoutReason: OdinLogoutReason | null;
     /**
      * The latest `connect()` or action (`user.icrcApprove()`, …) and its
      * outcome, straight from the SDK state. Flows react to it instead of

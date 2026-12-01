@@ -9,7 +9,9 @@
         "connecting": "Connecting…",
         "connect": "Connect with Odin",
         "connected": "Connected",
-        "disconnect": "Disconnect"
+        "disconnect": "Disconnect",
+        "signedOutOnOdin": "You were signed out on odin.fun. Connect again to continue.",
+        "sessionExpired": "Your session expired. Connect again to continue."
     },
     "language": {
         "label": "Language",

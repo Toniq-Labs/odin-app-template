@@ -57,6 +57,11 @@ dfx `frontend` asset canister serves.
   `connect()` automatically on a `rejected` / `unverified` request. Keep the
   default `mode: "auto"` so wallet in-app browsers work. See the root README's
   "Odin Connect in the frontend" and the SDK's `MIGRATION-2.0.md`.
+- **The SDK can log the user out on its own** (odin-connect 2.1: a logout on
+  odin.fun, or an expired session). Gate signed-in UI on `user` /
+  `status === 'connected'` only, never on a cached principal or profile, and
+  show `logoutReason` through `logoutNoticeKey` rather than inventing new
+  copy.
 
 ## Build & test
 

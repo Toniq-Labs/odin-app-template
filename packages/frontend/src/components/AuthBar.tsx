@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
+import { logoutNoticeKey } from '../odin/authStatus';
 import { useOdinConnect } from '../odin/useOdinConnect';
 
 /** Shorten a principal for display: `abcde-…-xyz12`. */
@@ -77,18 +78,29 @@ const styles: Record<string, React.CSSProperties> = {
         flexShrink: 0,
     },
     error: { color: '#c0392b', fontSize: '0.9rem' },
+    notice: { fontSize: '0.9rem', opacity: 0.8 },
 };
 
 /**
  * Connect/account control. Renders the right affordance for each auth state:
  * a loading hint while restoring, a Connect button when disconnected (or after
  * an error, with the error shown), and the connected identity + Disconnect once
- * authenticated.
+ * authenticated. When the SDK logged the user out on its own (a logout on
+ * odin.fun, or an expired session), the Connect button comes with a notice
+ * saying why.
  */
 export function AuthBar() {
     const { t } = useTranslation();
-    const { status, principal, profile, user, error, connect, disconnect } =
-        useOdinConnect();
+    const {
+        status,
+        principal,
+        profile,
+        user,
+        error,
+        logoutReason,
+        connect,
+        disconnect,
+    } = useOdinConnect();
 
     if (status === 'restoring') {
         return <div style={styles.bar}>{t('auth.restoring')}</div>;
@@ -129,6 +141,8 @@ export function AuthBar() {
     }
 
     const connecting = status === 'connecting';
+    const noticeKey =
+        status === 'disconnected' ? logoutNoticeKey(logoutReason) : null;
     return (
         <div style={styles.bar}>
             <button
@@ -142,6 +156,11 @@ export function AuthBar() {
             {status === 'error' && error !== null ? (
                 <span style={styles.error} role="alert">
                     {error}
+                </span>
+            ) : null}
+            {noticeKey !== null ? (
+                <span style={styles.notice} role="status">
+                    {t(noticeKey)}
                 </span>
             ) : null}
         </div>

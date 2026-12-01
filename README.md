@@ -60,8 +60,9 @@ The pattern, as wired in this template:
 2. **Render from state** with `useSyncExternalStore(odin.subscribe,
    odin.getState, odin.getServerState)`:
    [`src/odin/useOdinState.ts`](packages/frontend/src/odin/useOdinState.ts).
-   `state` is `{ status, user, request }`; `status` is `"initializing"` until
-   the stored session (and any returning redirect result) has been applied.
+   `state` is `{ status, user, request, logoutReason? }`; `status` is
+   `"initializing"` until the stored session (and any returning redirect
+   result) has been applied.
    [`OdinConnectProvider`](packages/frontend/src/odin/OdinConnectProvider.tsx)
    derives the UI's auth status from it
    ([`authStatus.ts`](packages/frontend/src/odin/authStatus.ts)) — there is no
@@ -91,6 +92,21 @@ The pattern, as wired in this template:
      connect — in redirect mode that loops the user back to Odin; show the
      Connect button (retry) instead.
 
+**Logging out on odin.fun logs the user out of the app too** (odin-connect
+2.1). The SDK asks odin-api whether the session is still alive on page load
+and when the tab regains focus, at most every 5 minutes (the
+`sessionCheckIntervalMs` constructor option), and logs the user out at once
+when an API call gets a `401` or an action comes back rejected with
+`session_revoked`. `user` then becomes `null` and `state.logoutReason` says
+why: `"revoked"` (logged out on odin.fun) or `"expired"` (the session ran
+out). The template shows a notice for each in
+[`AuthBar`](packages/frontend/src/components/AuthBar.tsx)
+(`logoutNoticeKey` in
+[`authStatus.ts`](packages/frontend/src/odin/authStatus.ts)), and the
+deposit/withdraw forms unmount with the user. Always render from `user`;
+never keep your own copy of it, or of the principal, as proof that someone is
+signed in.
+
 Consequences for your fork:
 
 - Code that reads `location.search` on load must read it after
@@ -111,6 +127,12 @@ Upgrading an older fork (odin-connect 1.6/1.7)? Follow the SDK's
 (shipped in the package as `node_modules/odin-connect/MIGRATION-2.0.md`) and the
 [readme](https://github.com/Toniq-Labs/odin-connect#readme) ("State and
 sessions", "Wallet in-app browsers").
+
+Forked from a template on odin-connect 2.0.x? Upgrade to 2.1: 2.0.x apps are
+never logged out when the user logs out on odin.fun, and they stop being able
+to connect once odin-api refuses the old connect proof (30 days after the 2.1
+release). The migration guide's "Upgrading from 2.0 to 2.1" section lists the
+steps.
 
 ## Layout
 
