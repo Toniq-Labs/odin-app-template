@@ -4,7 +4,8 @@ import type { OdinState } from 'odin-connect';
 import { odin } from './client';
 
 /**
- * Subscribe a component to the SDK's state store: `{ status, user, request }`.
+ * Subscribe a component to the SDK's state store:
+ * `{ status, user, request, logoutReason? }`.
  *
  * This is the whole 2.0 pattern in React. Results of `connect()` and of every
  * action (`user.icrcApprove()`, `user.buy()`, …) land here, whether they came

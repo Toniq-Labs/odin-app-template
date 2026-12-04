@@ -99,11 +99,14 @@ and when the tab regains focus, at most every 5 minutes (the
 when an API call gets a `401` or an action comes back rejected with
 `session_revoked`. `user` then becomes `null` and `state.logoutReason` says
 why: `"revoked"` (logged out on odin.fun) or `"expired"` (the session ran
-out). The template shows a notice for each in
+out while the page was open). The template shows a notice for each in
 [`AuthBar`](packages/frontend/src/components/AuthBar.tsx)
 (`logoutNoticeKey` in
 [`authStatus.ts`](packages/frontend/src/odin/authStatus.ts)), and the
-deposit/withdraw forms unmount with the user. Always render from `user`;
+deposit/withdraw forms unmount with the user. The reason is not persisted,
+and the SDK leaves it unset when a page load finds an expired stored
+session, so a reload shows no notice; other open tabs most likely show none
+either, since only the tab that logged the user out sets it. Always render from `user`;
 never keep your own copy of it, or of the principal, as proof that someone is
 signed in.
 
