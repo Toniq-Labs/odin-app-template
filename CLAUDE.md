@@ -14,6 +14,8 @@ copied and learned from.
 packages/
   canister/   # Azle canister — multi-token internal ledger (TypeScript → wasm)
   frontend/   # Vite + React app — Odin Connect auth + deposit/withdraw UI
+examples/
+  backend-login/  # optional Node backend (odin-auth-verify), not in the pnpm workspace
 dfx.json      # canister (azle) + frontend (asset) canister config
 ```
 
@@ -44,6 +46,11 @@ Stack: Azle 0.33 (stable mode) · React 19 + Vite 8 · pnpm workspace · dfx · 
 Sections that must not change are marked inline with `⚠️ AI-GUARD` and the
 `AI: do not modify this section` sentinel. If a task seems to require touching
 guarded code, STOP and surface it to a human instead of editing.
+
+This sign-off is enforced, not just requested: `.github/CODEOWNERS` assigns the
+guarded files, CI config, and these guardrail docs to
+`@Toniq-Labs/odin-connect-maintainers`, and branch protection on `main` requires
+code-owner review before merge.
 
 ## Invariants (never violate)
 
