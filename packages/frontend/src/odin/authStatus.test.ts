@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deriveAuthStatus } from './authStatus';
+import { deriveAuthStatus, logoutNoticeKey } from './authStatus';
 
 const connectRequest = (status: 'pending' | 'success' | 'rejected' | 'failed' | 'unverified') =>
     ({ action: 'connect', status }) as const;
@@ -30,5 +30,45 @@ describe('deriveAuthStatus', () => {
         const approve = { action: 'icrc_approve', status: 'rejected' } as const;
         expect(deriveAuthStatus({ status: 'ready', user: null, request: approve })).toBe('disconnected');
         expect(deriveAuthStatus({ status: 'ready', user: {}, request: approve })).toBe('connected');
+    });
+});
+
+describe('logoutNoticeKey', () => {
+    it('explains a logout on odin.fun', () => {
+        expect(logoutNoticeKey('revoked')).toBe('auth.signedOutOnOdin');
+    });
+
+    it('explains an expired session', () => {
+        expect(logoutNoticeKey('expired')).toBe('auth.sessionExpired');
+    });
+
+    it('shows nothing without a reason (the app disconnected itself)', () => {
+        expect(logoutNoticeKey(undefined)).toBeNull();
+        expect(logoutNoticeKey(null)).toBeNull();
+    });
+});
+
+describe('deriveAuthStatus after an SDK logout', () => {
+    it('is disconnected once the SDK clears the user, whatever the last action', () => {
+        const revoked = { action: 'icrc_approve', status: 'rejected' } as const;
+        expect(deriveAuthStatus({ status: 'ready', user: null, request: revoked, logoutReason: 'revoked' })).toBe('disconnected');
+        expect(deriveAuthStatus({ status: 'ready', user: null, request: null, logoutReason: 'expired' })).toBe('disconnected');
+    });
+
+    // A re-connect that failed while the user was still connected keeps its
+    // request through the logout; the logout notice must not be hidden by it.
+    it.each(['rejected', 'failed', 'unverified'] as const)(
+        'is disconnected, not error, when the kept connect request is %s',
+        (status) => {
+            expect(
+                deriveAuthStatus({ status: 'ready', user: null, request: connectRequest(status), logoutReason: 'revoked' }),
+            ).toBe('disconnected');
+        },
+    );
+
+    it('is connecting while a new connect after the logout is pending', () => {
+        expect(
+            deriveAuthStatus({ status: 'ready', user: null, request: connectRequest('pending'), logoutReason: 'revoked' }),
+        ).toBe('connecting');
     });
 });

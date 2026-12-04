@@ -42,6 +42,7 @@ export function OdinConnectProvider({ children }: { children: ReactNode }) {
     const { t, i18n } = useTranslation();
     const state = useOdinState();
     const { user, request } = state;
+    const logoutReason = state.logoutReason ?? null;
 
     // Follow the app locale: the SDK reads `lang` when a popup opens or a
     // redirect starts, so a language switch applies without any reload.
@@ -114,12 +115,13 @@ export function OdinConnectProvider({ children }: { children: ReactNode }) {
             profile,
             user,
             error,
+            logoutReason,
             request,
             connect,
             disconnect,
             getToken,
         }),
-        [status, user, profile, error, request, connect, disconnect, getToken],
+        [status, user, profile, error, logoutReason, request, connect, disconnect, getToken],
     );
 
     return (

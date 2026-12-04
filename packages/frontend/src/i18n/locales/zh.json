@@ -9,7 +9,9 @@
         "connecting": "正在连接…",
         "connect": "使用 Odin 连接",
         "connected": "已连接",
-        "disconnect": "断开连接"
+        "disconnect": "断开连接",
+        "signedOutOnOdin": "你已在 odin.fun 上退出登录。请重新连接以继续。",
+        "sessionExpired": "你的会话已过期。请重新连接以继续。"
     },
     "language": {
         "label": "语言",
