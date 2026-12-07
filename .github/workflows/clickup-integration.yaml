@@ -1,0 +1,371 @@
+name: ClickUp Integration
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Moves the ClickUp task named in a PR or commit along with the code:
+#
+#   draft PR opened                      -> in progress
+#   PR opened / reopened / ready         -> in review
+#   PR merged into main                  -> production (main is what template users copy)
+#
+# Every write goes through .github/scripts/clickup-set-status.sh. It checks each
+# response and turns the run red on a failure (a wrong id, a missing token, a
+# status the task's list lacks) instead of logging an error on a green run. It
+# never moves a task backwards, except the `in review` write: a follow-up PR
+# pulling a task back to review is wanted. A task a human parked further on,
+# or that is already Closed, is left alone.
+#
+# Ids are found by .github/scripts/clickup-extract-ids.sh (its header has the
+# rules). The id must be in a `type[id]: subject` line or a
+# `<type>/<id>-<slug>` branch name.
+#
+# Keep both scripts byte-identical in every odin-* repo that runs this
+# workflow (clickup-set-status.sh is odin-api's, which inlines the same id rules
+# instead of calling clickup-extract-ids.sh). Change one copy, change them all;
+# per-repo differences belong in this file.
+#
+# Needs the CLICKUP_API_TOKEN repository secret. Without it, every job that
+# finds an id fails red. That is deliberate: a silent skip is how a missing
+# token went unnoticed before.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Merged PR number to reconcile (give this OR commit_range, not both)"
+        required: false
+        type: string
+      commit_range:
+        description: "Commit range to reconcile, e.g. 07390c6e..7af15b55 (give this OR pr_number)"
+        required: false
+        type: string
+      target_status:
+        description: "Status to move the resolved tasks to"
+        required: true
+        type: choice
+        options:
+          - in review
+          - production
+      from_status:
+        # Required free text with no default: a `choice` always sends its first
+        # option, which would make this safety rail decorative.
+        description: "REQUIRED. Only tasks currently in this status are touched"
+        required: true
+        type: string
+      dry_run:
+        description: "Report what would change without writing to ClickUp"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  on-draft-pr-opened:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'opened' &&
+      github.event.pull_request.draft == true
+    runs-on: ubuntu-latest
+    steps:
+      # Sparse checkout of the scripts only: ids never come from the checked-out
+      # tree here. Not pinned with `ref:` — the scripts come from the same ref
+      # as this workflow, which is what makes a change testable in its own PR.
+      - name: Check out the ClickUp scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/scripts
+
+      - name: Extract ClickUp IDs from the PR title and branch
+        id: extract
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # The title and branch, never the PR's commit list: a commit that
+          # names another task must not move that task.
+          IDS=$(printf '%s\n' "$PR_TITLE" | .github/scripts/clickup-extract-ids.sh --branch "$HEAD_REF")
+          echo "clickup_ids=$IDS" >> "$GITHUB_OUTPUT"
+          echo "Found ClickUp IDs: ${IDS:-<none>}"
+
+      - name: Set ClickUp tasks to In Progress
+        if: steps.extract.outputs.clickup_ids != ''
+        env:
+          CLICKUP_API_TOKEN: ${{ secrets.CLICKUP_API_TOKEN }}
+          CLICKUP_TARGET_STATUS: "in progress"
+          CLICKUP_FORWARD_ONLY: "true"
+          IDS: ${{ steps.extract.outputs.clickup_ids }}
+        run: printf '%s' "$IDS" | .github/scripts/clickup-set-status.sh
+
+  on-pr-ready:
+    # Promote PRs are excluded: they carry every task already merged, and this
+    # job would drag those back to `in review`.
+    if: >-
+      github.event_name == 'pull_request' &&
+      (((github.event.action == 'opened' || github.event.action == 'reopened') &&
+      github.event.pull_request.draft == false) ||
+      github.event.action == 'ready_for_review')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Sparse checkout of the scripts only: ids never come from the checked-out
+      # tree here. Not pinned with `ref:` — the scripts come from the same ref
+      # as this workflow, which is what makes a change testable in its own PR.
+      - name: Check out the ClickUp scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/scripts
+
+      - name: Extract ClickUp IDs from the PR title and branch
+        id: extract
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # The title and branch, never the PR's commit list: a commit that
+          # names another task must not move that task.
+          IDS=$(printf '%s\n' "$PR_TITLE" | .github/scripts/clickup-extract-ids.sh --branch "$HEAD_REF")
+          echo "clickup_ids=$IDS" >> "$GITHUB_OUTPUT"
+          echo "Found ClickUp IDs: ${IDS:-<none>}"
+
+      - name: Resolve ClickUp member ID from GitHub author
+        if: steps.extract.outputs.clickup_ids != ''
+        id: resolve_assignee
+        env:
+          GITHUB_USER: ${{ github.event.pull_request.user.login }}
+        run: |
+          declare -A GITHUB_TO_CLICKUP=(
+            ["andredevjs"]="88043459"
+            ["inescri"]="82007602"
+            ["ponnexcodev"]="60833068"
+            ["stephenandrews"]="60804062"
+            ["rakiabodyjm"]="82060991"
+            ["adred-codev"]="88022788"
+            ["bodily11"]="60804120"
+            ["velgajski1"]="66611765"
+          )
+          CLICKUP_MEMBER_ID="${GITHUB_TO_CLICKUP[$GITHUB_USER]:-}"
+          echo "clickup_member_id=$CLICKUP_MEMBER_ID" >> "$GITHUB_OUTPUT"
+          if [ -n "$CLICKUP_MEMBER_ID" ]; then
+            echo "Mapped $GITHUB_USER -> ClickUp member $CLICKUP_MEMBER_ID"
+          else
+            echo "No ClickUp mapping found for $GITHUB_USER"
+          fi
+
+      - name: Set ClickUp tasks to In Review, assign PR author + reviewer, comment
+        if: steps.extract.outputs.clickup_ids != ''
+        env:
+          CLICKUP_API_TOKEN: ${{ secrets.CLICKUP_API_TOKEN }}
+          CLICKUP_TARGET_STATUS: "in review"
+          # Unconditional on purpose: a follow-up PR pulls its task back to
+          # review. The promote-PR guard on this job is what keeps it safe.
+          CLICKUP_FORWARD_ONLY: "false"
+          IDS: ${{ steps.extract.outputs.clickup_ids }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO_NAME: ${{ github.repository }}
+          MEMBER_ID: ${{ steps.resolve_assignee.outputs.clickup_member_id }}
+        run: |
+          ASSIGNEES="[88043459]"
+          if [ -n "$MEMBER_ID" ]; then
+            ASSIGNEES="[88043459, $MEMBER_ID]"
+          fi
+
+          # Built with jq: a title with a double quote breaks a hand-built body.
+          COMMENT=$(jq -nc \
+            --arg num "$PR_NUMBER" --arg title "$PR_TITLE" \
+            --arg repo "$REPO_NAME" --arg url "$PR_URL" \
+            '{comment: [
+               {text: ("Pull Request #" + $num + "\n"), attributes: {bold: true}},
+               {text: ($title + "\n\n"), attributes: {}},
+               {text: "Repository: ", attributes: {}},
+               {text: ($repo + "\n"), attributes: {italic: true}},
+               {text: "View PR", attributes: {link: $url}}
+             ]}')
+
+          printf '%s' "$IDS" | CLICKUP_ADD_ASSIGNEES="$ASSIGNEES" CLICKUP_COMMENT_JSON="$COMMENT" \
+            .github/scripts/clickup-set-status.sh
+
+      - name: Post ClickUp link to GitHub PR
+        if: steps.extract.outputs.clickup_ids != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDS: ${{ steps.extract.outputs.clickup_ids }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          BODY="**ClickUp Task:**"
+          for TASK_ID in $IDS; do
+            BODY="$BODY https://app.clickup.com/t/$TASK_ID"
+          done
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+
+  on-merge-to-main:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      # Sparse checkout of the scripts only: ids never come from the checked-out
+      # tree here. Not pinned with `ref:` — the scripts come from the same ref
+      # as this workflow, which is what makes a change testable in its own PR.
+      - name: Check out the ClickUp scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/scripts
+
+      - name: Extract ClickUp IDs from the merged commits
+        id: extract
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # Every commit the merge brought in, addressed by SHA (never the tip of
+          # the branch, which a second merge seconds later may already have
+          # moved): first parent .. merge commit. For a squash merge that is the
+          # squash commit, whose body inlines each commit message; for a merge
+          # commit it is the PR's commits, the merges of any stacked child PRs
+          # included. Plus the PR title and branch, so a PR whose commits carry
+          # no id is still found.
+          PARENT=$(gh api "repos/$GITHUB_REPOSITORY/commits/$MERGE_SHA" --jq '.parents[0].sha')
+          MESSAGES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$PARENT...$MERGE_SHA" \
+            --jq '.commits[].commit.message')
+          IDS=$(printf '%s\n%s\n' "$MESSAGES" "$PR_TITLE" | .github/scripts/clickup-extract-ids.sh --branch "$HEAD_REF")
+          echo "clickup_ids=$IDS" >> "$GITHUB_OUTPUT"
+          echo "Found ClickUp IDs: ${IDS:-<none>}"
+
+      - name: Update ClickUp tasks to Production
+        if: steps.extract.outputs.clickup_ids != ''
+        env:
+          CLICKUP_API_TOKEN: ${{ secrets.CLICKUP_API_TOKEN }}
+          CLICKUP_TARGET_STATUS: production
+          CLICKUP_FORWARD_ONLY: "true"
+          IDS: ${{ steps.extract.outputs.clickup_ids }}
+        run: printf '%s' "$IDS" | .github/scripts/clickup-set-status.sh
+
+  on-merge-to-stacked-branch:
+    # A child PR merged into its parent's branch. The code is not on `main`
+    # yet, so the status stays; say so on the task rather than skip silently.
+    # The ids reach `main` with the parent's merge. Promote and release
+    # branches are excluded, or every promote would comment on every task.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      !contains(fromJSON('["main"]'), github.event.pull_request.base.ref)
+    runs-on: ubuntu-latest
+    steps:
+      # Sparse checkout of the scripts only: ids never come from the checked-out
+      # tree here. Not pinned with `ref:` — the scripts come from the same ref
+      # as this workflow, which is what makes a change testable in its own PR.
+      - name: Check out the ClickUp scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github/scripts
+
+      - name: Extract ClickUp IDs from the PR title and branch
+        id: extract
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          # The title and branch, never the PR's commit list: a commit that
+          # names another task must not move that task.
+          IDS=$(printf '%s\n' "$PR_TITLE" | .github/scripts/clickup-extract-ids.sh --branch "$HEAD_REF")
+          echo "clickup_ids=$IDS" >> "$GITHUB_OUTPUT"
+          echo "Found ClickUp IDs: ${IDS:-<none>}"
+
+      - name: Note the deferred status update on ClickUp
+        if: steps.extract.outputs.clickup_ids != ''
+        env:
+          CLICKUP_API_TOKEN: ${{ secrets.CLICKUP_API_TOKEN }}
+          # No CLICKUP_TARGET_STATUS: comment only, no status write.
+          IDS: ${{ steps.extract.outputs.clickup_ids }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          printf '%s' "$IDS" | \
+            CLICKUP_COMMENT_TEXT="Merged into \`$BASE_REF\` via #$PR_NUMBER ($GITHUB_REPOSITORY). This is a stacked PR, so the code is not on \`main\` yet. The status moves when that branch's own PR lands." \
+            .github/scripts/clickup-set-status.sh
+
+  reconcile:
+    # Manual backfill. Safe because `from_status` is required: it only moves
+    # tasks provably still in that status, never one a human has since moved.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # Reads the PR (pull_number input) through the API.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate inputs
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          COMMIT_RANGE: ${{ inputs.commit_range }}
+          FROM_STATUS: ${{ inputs.from_status }}
+        run: |
+          if [ -z "$(printf '%s' "$FROM_STATUS" | tr -d '[:space:]')" ]; then
+            echo "::error title=ClickUp::from_status is required"
+            exit 1
+          fi
+          if [ -n "$PR_NUMBER" ] && [ -n "$COMMIT_RANGE" ]; then
+            echo "::error title=ClickUp::give pr_number OR commit_range, not both"
+            exit 1
+          fi
+          if [ -z "$PR_NUMBER" ] && [ -z "$COMMIT_RANGE" ]; then
+            echo "::error title=ClickUp::give either pr_number or commit_range"
+            exit 1
+          fi
+
+      - name: Extract ClickUp IDs
+        id: extract
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          COMMIT_RANGE: ${{ inputs.commit_range }}
+        run: |
+          if [ -n "$PR_NUMBER" ]; then
+            # Same sources as the merge job: the merged commits, title, branch.
+            PR=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+            SHA=$(printf '%s' "$PR" | jq -r '.merge_commit_sha')
+            TITLE=$(printf '%s' "$PR" | jq -r '.title')
+            HEAD_REF=$(printf '%s' "$PR" | jq -r '.head.ref')
+            MESSAGES=$(git log --format=%B "$SHA^1..$SHA")
+            IDS=$(printf '%s\n%s\n' "$MESSAGES" "$TITLE" | .github/scripts/clickup-extract-ids.sh --branch "$HEAD_REF")
+          else
+            IDS=$(git log --format=%B "$COMMIT_RANGE" | .github/scripts/clickup-extract-ids.sh)
+          fi
+          echo "clickup_ids=$IDS" >> "$GITHUB_OUTPUT"
+          echo "Found ClickUp IDs: ${IDS:-<none>}"
+
+      - name: Reconcile ClickUp tasks
+        if: steps.extract.outputs.clickup_ids != ''
+        env:
+          CLICKUP_API_TOKEN: ${{ secrets.CLICKUP_API_TOKEN }}
+          CLICKUP_TARGET_STATUS: ${{ inputs.target_status }}
+          CLICKUP_REQUIRE_FROM: ${{ inputs.from_status }}
+          # The required from_status is the gate here, not rank order.
+          CLICKUP_FORWARD_ONLY: "false"
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          IDS: ${{ steps.extract.outputs.clickup_ids }}
+        run: printf '%s' "$IDS" | .github/scripts/clickup-set-status.sh
