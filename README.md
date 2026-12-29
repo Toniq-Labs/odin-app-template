@@ -131,11 +131,22 @@ Upgrading an older fork (odin-connect 1.6/1.7)? Follow the SDK's
 [readme](https://github.com/Toniq-Labs/odin-connect#readme) ("State and
 sessions", "Wallet in-app browsers").
 
-Forked from a template on odin-connect 2.0.x? Upgrade to 2.1: 2.0.x apps are
-never logged out when the user logs out on odin.fun, and they stop being able
-to connect once odin-api refuses the old connect proof (30 days after the 2.1
-release). The migration guide's "Upgrading from 2.0 to 2.1" section lists the
-steps.
+Forked from a template on odin-connect 2.0.x to 2.3.x? Upgrade to 2.4.0 or
+later (`pnpm --filter @odin-app/frontend add odin-connect@^2.4.0`) and commit
+the lockfile: a `^2.1.0` range already allows 2.4.0, but the lockfile keeps
+the old version installed.
+
+- **All versions before 2.4.0**: with two approval popups open for the same
+  kind of action, approving one also marks the other as successful. This
+  template's deposits and withdrawals are still checked by the canister, but a
+  flow you added that relies on `success` alone is not.
+- **2.0.x**: apps are also never logged out when the user logs out on
+  odin.fun, and they stop being able to connect once odin-api refuses the old
+  connect proof (30 days after the 2.1 release).
+
+Coming from 2.0.x, follow the migration guide's "Upgrading from 2.0 to 2.1"
+section. From 2.1 on, no code changes are needed; `sessionKey: "p256"` (2.2)
+is optional and this template leaves it off.
 
 ## Verifying logins on a backend (optional)
 

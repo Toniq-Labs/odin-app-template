@@ -38,6 +38,12 @@ dfx `frontend` asset canister serves.
    generated env (dfx writes `.env`) / declarations, not string literals.
 4. **Keep types honest.** Strict mode is on; do not add `any` or `// @ts-ignore`
    to silence real type errors from canister bindings.
+5. **Never treat an odin-connect `success` as proof.** `request.status ===
+   'success'` (or a resolved action promise) is a UI signal from the browser,
+   not evidence that a transaction happened. Before crediting a balance or
+   giving out anything of value, the canister or backend must check the
+   transaction itself, as `deposit` does by pulling the funds with
+   `icrc2_transfer_from`.
 
 ## Conventions
 
